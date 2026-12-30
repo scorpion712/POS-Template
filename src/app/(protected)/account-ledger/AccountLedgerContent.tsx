@@ -343,8 +343,8 @@ export default function AccountLedgerContent({
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
           </div>
         ) : serverError && rows.length === 0 ? (
-          <div className="flex items-center justify-center gap-3 py-12 text-sm text-red-500 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700">
-            {serverError}
+          <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card px-4 py-12 text-sm text-destructive">
+            <span>{serverError}</span>
             <Button
               variant="outline"
               size="sm"
@@ -357,7 +357,7 @@ export default function AccountLedgerContent({
             </Button>
           </div>
         ) : rows.length === 0 && !serverLoading ? (
-          <div className="text-center py-12 text-muted-foreground bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-700">
+          <div className="rounded-xl border border-border bg-card py-12 text-center text-muted-foreground">
             {debouncedSearch
               ? "No se encontraron órdenes para este cliente"
               : isAllTab

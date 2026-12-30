@@ -53,26 +53,7 @@ export const createFeatureSchema = featureBaseSchema
     }
   });
 
-export const updateFeatureSchema = featureBaseSchema
-  .partial()
-  .superRefine((value, ctx) => {
-    if (value.kind === undefined) return;
-    if (value.default === undefined) return;
-    if (value.kind === "boolean" && typeof value.default !== "boolean") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["default"],
-        message: "El default debe ser booleano.",
-      });
-    }
-    if (value.kind === "limit" && typeof value.default !== "number") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["default"],
-        message: "El default debe ser numérico.",
-      });
-    }
-  });
+export const updateFeatureSchema = featureBaseSchema.omit({ kind: true }).partial();
 
 export type CreateFeatureInput = z.infer<typeof createFeatureSchema>;
 export type UpdateFeatureInput = z.infer<typeof updateFeatureSchema>;

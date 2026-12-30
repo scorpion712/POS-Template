@@ -189,10 +189,14 @@ export function PlanManager({
   };
 
   const setFeature = (key: string, value: boolean) => {
-    setForm((current) => ({
-      ...current,
-      features: { ...current.features, [key]: value },
-    }));
+    setForm((current) => {
+      const features = { ...current.features, [key]: value };
+      const limits = { ...current.limits };
+      if (key === "hasMultiCashbox" && value) {
+        limits.maxCashboxes = Math.max(2, Number(limits.maxCashboxes ?? 2));
+      }
+      return { ...current, features, limits };
+    });
   };
 
   const setLimit = (key: string, value: number) => {

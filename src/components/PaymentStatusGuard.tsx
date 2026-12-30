@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { getBusinessStatusAction } from "@/actions/business";
 import { toast } from "sonner";
-import { AlertTriangle, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
 import { OverduePaymentBlocker } from "@/components/OverduePaymentBlocker";
 import { useDelinquentStore } from "@/stores/useDelinquentStore";
 
@@ -22,6 +22,7 @@ export const PaymentStatusGuard = () => {
   }, [isMoroso, setDelinquent]);
 
   const [status, setStatus] = useState<{
+    status: string;
     message: string | null;
     type: "error" | "warning" | "info";
     shouldBlock: boolean;
@@ -30,27 +31,24 @@ export const PaymentStatusGuard = () => {
   useEffect(() => {
     const checkStatus = async () => {
       const res = await getBusinessStatusAction();
-      if (res && res.message) {
-        setStatus(res);
-        if (res.type === "error") {
-          // MOROSO no muestra toast — el bloqueador lo cubre
-          if (res.status === "MOROSO") {
-            setDelinquent(true);
-          } else {
-            toast.error(res.message, { id: "payment-error", duration: Infinity });
-          }
-        } else if (res.type === "warning") {
-            toast.error(res.message, { id: "payment-warning", icon: <AlertTriangle className="text-orange-500" /> });
+      if (!res) return;
+      setStatus(res);
+      if (res.type === "error") {
+        if (res.status === "MOROSO") {
+          setDelinquent(true);
         } else {
-            toast(res.message, { id: "payment-info" });
+          toast.error(res.message ?? "Tu cuenta está bloqueada.", {
+            id: "payment-error",
+            duration: Infinity,
+          });
         }
       }
     };
     checkStatus();
   }, [setDelinquent]);
 
-  // MOROSO → render blocker immediately (synchronous)
-  if (isMoroso) {
+  // MOROSO → render blocker immediately (synchronous session or backend status)
+  if (isMoroso || status?.status === "MOROSO") {
     return <OverduePaymentBlocker />;
   }
 

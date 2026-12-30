@@ -87,6 +87,13 @@ export const UserModal = ({ isOpen, onClose, user, cashboxes = [] }: UserModalPr
 
 
   const onSubmit = (values: z.infer<typeof BusinessUserSchema>) => {
+    if (!isEditing && !values.password) {
+      form.setError("password", {
+        type: "manual",
+        message: "La contraseña es obligatoria",
+      });
+      return;
+    }
     startTransition(() => {
       if (isEditing) {
         updateBusinessUser(user.id, values).then((data) => {
@@ -174,10 +181,21 @@ export const UserModal = ({ isOpen, onClose, user, cashboxes = [] }: UserModalPr
                 <FormItem>
                   <FormLabel>Contraseña {isEditing && "(No ingresar si inicia con Google)"}</FormLabel>
                   <FormControl>
-                    <Input {...field} type="password" disabled={isPending} placeholder="******" />
+                    <Input
+                      {...field}
+                      type="password"
+                      disabled={isPending}
+                      placeholder="******"
+                      onChange={(event) => {
+                        field.onChange(event);
+                        if (form.formState.errors.password) {
+                          form.clearErrors("password");
+                        }
+                      }}
+                    />
                   </FormControl>
                   <FormDescription>
-                    {isEditing ? "Déjalo en blanco para mantener la contraseña actual." : "Debe tener al menos 6 caracteres."}
+                    {isEditing ? "Déjalo en blanco para mantener la contraseña actual." : "Debe tener al menos 8 caracteres."}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

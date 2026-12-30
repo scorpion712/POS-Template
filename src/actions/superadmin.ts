@@ -22,6 +22,7 @@ type ApiBusinessAdmin = {
   plan_name: string | null;
   last_payment_date: string | null;
   trial_ends_at: string | null;
+  payment_ends_at?: string | null;
   created_at: string;
   updated_at: string;
   users_count?: number;

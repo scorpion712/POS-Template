@@ -493,9 +493,6 @@ export const updateOrderDiscount = async (input: UpdateOrderDiscountInput): Prom
 
 export const getUnpaidOrders = async (input: GetUnpaidOrdersInput): Promise<ActionResult> => {
   try {
-    const featureResult = await requireFeature("hasClientLedger");
-    if (!featureResult.success) return { success: false, error: featureResult.error };
-
     const session = await auth();
     const businessId = session?.user?.businessId;
     if (!businessId) return { success: false, error: "No autorizado" };

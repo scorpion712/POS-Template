@@ -369,7 +369,7 @@ export default async function AccountLedgerDetailPage({
                   <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
                     <Phone className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase font-medium">TelÃ©fono</p>
+                      <p className="text-xs text-muted-foreground uppercase font-medium">Teléfono</p>
                       <p className="font-medium">{order.client.cellPhone}</p>
                     </div>
                   </div>
@@ -387,7 +387,7 @@ export default async function AccountLedgerDetailPage({
                   <div className="flex items-center gap-3 p-3 bg-muted/30 rounded-lg">
                     <MapPin className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase font-medium">DirecciÃ³n</p>
+                      <p className="text-xs text-muted-foreground uppercase font-medium">Dirección</p>
                       <p className="font-medium">{order.client.address}</p>
                     </div>
                   </div>
@@ -413,7 +413,7 @@ export default async function AccountLedgerDetailPage({
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>DescripciÃ³n</TableHead>
+                        <TableHead>Descripción</TableHead>
                         <TableHead className="text-center">Cantidad</TableHead>
                         <TableHead className="text-right">P. Unitario</TableHead>
                         <TableHead className="text-right">Subtotal</TableHead>
@@ -543,7 +543,7 @@ export default async function AccountLedgerDetailPage({
 
             {!balanceIsValid && (
               <p role="alert" className="text-sm text-destructive">
-                El saldo de esta cuenta contiene importes invÃ¡lidos. Solicite que revisen y corrijan los datos del libro antes de registrar un pago.
+                El saldo de esta cuenta contiene importes inválidos. Solicite que revisen y corrijan los datos del libro antes de registrar un pago.
               </p>
             )}
 

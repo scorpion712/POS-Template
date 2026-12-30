@@ -66,10 +66,10 @@ export const createBusinessUser = async (
     return { error: "No autorizado" };
   }
   const validateFields = BusinessUserSchema.safeParse(values);
-  if (!validateFields.success) return { error: "Datos invÃ¡lidos" };
+  if (!validateFields.success) return { error: "Datos inválidos" };
 
   const { name, email, password, role, cashboxId } = validateFields.data;
-  if (!password) return { error: "La contraseÃ±a es obligatoria" };
+  if (!password) return { error: "La contraseña es obligatoria" };
 
   try {
     const user = await apiFetch<ApiUser>("/users", {
@@ -83,7 +83,7 @@ export const createBusinessUser = async (
       });
     }
     return {
-      success: "Vendedor creado con Ã©xito!",
+      success: "Vendedor creado con éxito!",
       data: mapUser({ ...user, cashbox_id: cashboxId || null }),
     };
   } catch (error) {
@@ -104,7 +104,7 @@ export const updateBusinessUser = async (
     return { error: "No autorizado" };
   }
   const validateFields = BusinessUserSchema.safeParse(values);
-  if (!validateFields.success) return { error: "Datos invÃ¡lidos" };
+  if (!validateFields.success) return { error: "Datos inválidos" };
 
   const { name, email, password, role, cashboxId } = validateFields.data;
 

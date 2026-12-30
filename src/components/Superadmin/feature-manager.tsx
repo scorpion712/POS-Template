@@ -40,6 +40,10 @@ import {
   getFeaturesAction,
   updateFeatureAction,
 } from "@/actions/features";
+import {
+  createFeatureSchema,
+  updateFeatureSchema,
+} from "@/schemas/plan-actions";
 import type {
   CreateFeatureInput,
   UpdateFeatureInput,
@@ -86,6 +90,7 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<FeatureDefinition | null>(null);
   const [form, setForm] = useState<FeatureForm>(emptyForm);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof FeatureForm, string>>>({});
   const [featureToDeactivate, setFeatureToDeactivate] = useState<FeatureDefinition | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -110,39 +115,60 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
   const openCreate = () => {
     setEditing(null);
     setForm(emptyForm());
+    setFieldErrors({});
     setDialogOpen(true);
   };
 
   const openEdit = (feature: FeatureDefinition) => {
     setEditing(feature);
     setForm(featureFromRecord(feature));
+    setFieldErrors({});
     setDialogOpen(true);
   };
 
   const save = () => {
+    const errors: Partial<Record<keyof FeatureForm, string>> = {};
     if (form.kind === "boolean" && typeof form.default !== "boolean") {
-      toast.error("El default debe ser booleano");
-      return;
+      errors.default = "El default debe ser booleano.";
     }
-    if (form.kind === "limit" && typeof form.default !== "number") {
-      toast.error("El default debe ser numérico");
+    if (form.kind === "limit" && (typeof form.default !== "number" || !Number.isInteger(form.default) || form.default < 0)) {
+      errors.default = "El default debe ser numérico entero mayor o igual a 0.";
+    }
+    const rawPayload = {
+      label: form.label,
+      description: form.description,
+      group: form.group,
+      default: form.default,
+      is_active: form.is_active,
+      display_order: form.display_order,
+    };
+    const parsed = editing
+      ? updateFeatureSchema.safeParse(rawPayload)
+      : createFeatureSchema.safeParse({
+          ...rawPayload,
+          key: form.key,
+          kind: form.kind,
+        });
+
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const field = issue.path[0];
+        if (typeof field === "string" && field in form && !errors[field as keyof FeatureForm]) {
+          errors[field as keyof FeatureForm] = issue.message;
+        }
+      }
+    }
+
+    if (Object.keys(errors).length > 0 || !parsed.success) {
+      setFieldErrors(errors);
+      toast.error("Revisá los campos marcados");
       return;
     }
 
     startTransition(async () => {
-      const payload = {
-        label: form.label,
-        description: form.description,
-        kind: form.kind,
-        group: form.group,
-        default: form.default,
-        is_active: form.is_active,
-        display_order: form.display_order,
-      };
-
       const result = editing
-        ? await updateFeatureAction(editing.id, payload as UpdateFeatureInput)
-        : await createFeatureAction({ ...payload, key: form.key } as CreateFeatureInput);
+        ? await updateFeatureAction(editing.id, parsed.data as UpdateFeatureInput)
+        : await createFeatureAction(parsed.data as CreateFeatureInput);
 
       if ("error" in result && result.error) {
         toast.error(result.error);
@@ -250,27 +276,53 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{editing ? `Editar ${editing.label}` : "Nueva feature"}</DialogTitle>
-            <DialogDescription>La key no se puede cambiar después de crear la feature.</DialogDescription>
+            <DialogDescription>La key y el tipo no se pueden cambiar después de crear la feature.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Key</Label>
-                <Input value={form.key} onChange={(event) => setForm({ ...form, key: event.target.value })} disabled={isPending || Boolean(editing)} placeholder="hasProductImages" />
+                <Input
+                  value={form.key}
+                  onChange={(event) => setForm({ ...form, key: event.target.value })}
+                  disabled={isPending || Boolean(editing)}
+                  aria-invalid={Boolean(fieldErrors.key)}
+                  placeholder="hasProductImages"
+                />
+                {fieldErrors.key && <p className="text-xs text-destructive">{fieldErrors.key}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Label</Label>
-                <Input value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })} disabled={isPending} placeholder="Imágenes de productos" />
+                <Input
+                  value={form.label}
+                  onChange={(event) => setForm({ ...form, label: event.target.value })}
+                  disabled={isPending}
+                  aria-invalid={Boolean(fieldErrors.label)}
+                  placeholder="Imágenes de productos"
+                />
+                {fieldErrors.label && <p className="text-xs text-destructive">{fieldErrors.label}</p>}
               </div>
             </div>
             <div className="space-y-2">
               <Label>Descripción</Label>
-              <Input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} disabled={isPending} />
+              <Input
+                value={form.description}
+                onChange={(event) => setForm({ ...form, description: event.target.value })}
+                disabled={isPending}
+                aria-invalid={Boolean(fieldErrors.description)}
+              />
+              {fieldErrors.description && <p className="text-xs text-destructive">{fieldErrors.description}</p>}
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-2">
                 <Label>Grupo</Label>
-                <Input value={form.group} onChange={(event) => setForm({ ...form, group: event.target.value })} disabled={isPending} />
+                <Input
+                  value={form.group}
+                  onChange={(event) => setForm({ ...form, group: event.target.value })}
+                  disabled={isPending}
+                  aria-invalid={Boolean(fieldErrors.group)}
+                />
+                {fieldErrors.group && <p className="text-xs text-destructive">{fieldErrors.group}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Tipo</Label>
@@ -280,8 +332,8 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
                     const kind = event.target.value as "boolean" | "limit";
                     setForm({ ...form, kind, default: kind === "boolean" ? false : 0 });
                   }}
-                  disabled={isPending}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  disabled={isPending || Boolean(editing)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <option value="boolean">Booleana</option>
                   <option value="limit">Límite</option>
@@ -289,7 +341,15 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
               </div>
               <div className="space-y-2">
                 <Label>Orden</Label>
-                <Input type="number" min={0} value={form.display_order} onChange={(event) => setForm({ ...form, display_order: Number(event.target.value) || 0 })} disabled={isPending} />
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.display_order}
+                  onChange={(event) => setForm({ ...form, display_order: Number(event.target.value) || 0 })}
+                  disabled={isPending}
+                  aria-invalid={Boolean(fieldErrors.display_order)}
+                />
+                {fieldErrors.display_order && <p className="text-xs text-destructive">{fieldErrors.display_order}</p>}
               </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -301,8 +361,16 @@ export function FeatureManager({ initialFeatures }: { initialFeatures: FeatureDe
                     <span className="text-sm">{form.default ? "Activo" : "Inactivo"}</span>
                   </div>
                 ) : (
-                  <Input type="number" min={0} value={Number(form.default)} onChange={(event) => setForm({ ...form, default: Number(event.target.value) || 0 })} disabled={isPending} />
+                  <Input
+                    type="number"
+                    min={0}
+                    value={Number(form.default)}
+                    onChange={(event) => setForm({ ...form, default: Number(event.target.value) || 0 })}
+                    disabled={isPending}
+                    aria-invalid={Boolean(fieldErrors.default)}
+                  />
                 )}
+                {fieldErrors.default && <p className="text-xs text-destructive">{fieldErrors.default}</p>}
               </div>
               <div className="space-y-2">
                 <Label>Estado</Label>

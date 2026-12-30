@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  CircleDollarSign,
   Edit2,
+  History,
   ShieldCheck,
   Loader2,
   Pencil,
@@ -58,8 +60,17 @@ import {
   updateBusinessPlanAction,
   type BusinessAdminUser,
 } from "@/actions/superadmin";
-import { updateBusinessStatusAction } from "@/actions/business";
+import {
+  registerPaymentAction,
+  updateBusinessStatusAction,
+} from "@/actions/business";
 import type { FeatureCatalog, PlanRecord } from "@/types/plans";
+import { registerPaymentSchema } from "@/schemas/payments";
+import {
+  defaultPaymentEndDate,
+  formatPaymentDateTime,
+  formatPaymentEndDate,
+} from "@/lib/payment-format";
 
 type BusinessRecord = {
   id: string;
@@ -68,6 +79,9 @@ type BusinessRecord = {
   timezone: string | null;
   account_status: string;
   plan_name: string | null;
+  last_payment_date?: string | null;
+  trial_ends_at?: string | null;
+  payment_ends_at?: string | null;
   owner_name: string | null;
   owner_email: string | null;
   users_count: number;
@@ -145,7 +159,11 @@ export function BusinessManager({
   const [adminsBusiness, setAdminsBusiness] = useState<BusinessRecord | null>(initialOpenBusiness);
   const [admins, setAdmins] = useState<BusinessAdminUser[]>([]);
   const [adminsLoading, setAdminsLoading] = useState(Boolean(initialOpenBusiness));
+  const [adminsError, setAdminsError] = useState<string | null>(null);
   const [adminForm, setAdminForm] = useState({ name: "", email: "", password: "" });
+  const [paymentBusiness, setPaymentBusiness] = useState<BusinessRecord | null>(null);
+  const [paymentForm, setPaymentForm] = useState({ amount: "", plan_name: "", end_date: "" });
+  const [paymentErrors, setPaymentErrors] = useState<Partial<Record<"amount" | "plan_name" | "end_date", string>>>({});
   const [customFeatures, setCustomFeatures] = useState<Record<string, boolean>>({});
   const [customLimits, setCustomLimits] = useState<Record<string, number>>({});
   const [confirmState, setConfirmState] = useState<{
@@ -156,6 +174,15 @@ export function BusinessManager({
     action: () => void;
   } | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const paymentPlanOptions = useMemo(() => {
+    if (!paymentBusiness) return [];
+    return plans.filter(
+      (plan) =>
+        plan.is_active &&
+        (!plan.is_custom || plan.name === paymentBusiness.plan_name),
+    );
+  }, [paymentBusiness, plans]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -169,11 +196,14 @@ export function BusinessManager({
     });
   }, [businesses, search, statusFilter]);
 
-  const reload = async () => {
+  const reload = async (): Promise<BusinessRecord[]> => {
     const result = await getAllBusinesses();
     if ("success" in result && Array.isArray(result.success)) {
-      setBusinesses(result.success as unknown as BusinessRecord[]);
+      const list = result.success as unknown as BusinessRecord[];
+      setBusinesses(list);
+      return list;
     }
+    return [];
   };
 
   const openCreate = () => {
@@ -251,16 +281,31 @@ export function BusinessManager({
   const openAdmins = async (business: BusinessRecord) => {
     setAdminsBusiness(business);
     setAdmins([]);
+    setAdminsError(null);
     setAdminForm({ name: "", email: "", password: "" });
     setAdminsLoading(true);
-    const result = await getBusinessAdminsAction(business.id);
-    if (result.success) setAdmins(result.data as BusinessAdminUser[]);
-    else toast.error("No se pudieron cargar los administradores");
-    setAdminsLoading(false);
+    try {
+      const result = await getBusinessAdminsAction(business.id);
+      if (result.success) {
+        setAdmins(result.data as BusinessAdminUser[]);
+      } else {
+        const message = result.error || "No se pudieron cargar los administradores";
+        setAdminsError(message);
+        toast.error(message);
+      }
+    } catch (error) {
+      console.error("Unable to load business admins", error);
+      const message = "No se pudieron cargar los administradores";
+      setAdminsError(message);
+      toast.error(message);
+    } finally {
+      setAdminsLoading(false);
+    }
   };
 
   const closeAdmins = () => {
     setAdminsBusiness(null);
+    setAdminsError(null);
     if (initialOpenBusinessId) {
       router.replace("/superadmin/businesses");
     }
@@ -271,11 +316,25 @@ export function BusinessManager({
     restoredModalRef.current = true;
     let active = true;
     void (async () => {
-      const result = await getBusinessAdminsAction(initialOpenBusiness.id);
-      if (!active) return;
-      if (result.success) setAdmins(result.data as BusinessAdminUser[]);
-      else toast.error("No se pudieron cargar los administradores");
-      setAdminsLoading(false);
+      try {
+        const result = await getBusinessAdminsAction(initialOpenBusiness.id);
+        if (!active) return;
+        if (result.success) {
+          setAdmins(result.data as BusinessAdminUser[]);
+        } else {
+          const message = result.error || "No se pudieron cargar los administradores";
+          setAdminsError(message);
+          toast.error(message);
+        }
+      } catch (error) {
+        if (!active) return;
+        console.error("Unable to load business admins", error);
+        const message = "No se pudieron cargar los administradores";
+        setAdminsError(message);
+        toast.error(message);
+      } finally {
+        if (active) setAdminsLoading(false);
+      }
     })();
     return () => {
       active = false;
@@ -293,9 +352,106 @@ export function BusinessManager({
       toast.success("Administrador creado");
       setAdminForm({ name: "", email: "", password: "" });
       const refreshed = await getBusinessAdminsAction(adminsBusiness.id);
-      if (refreshed.success) setAdmins(refreshed.data as BusinessAdminUser[]);
+      if (refreshed.success) {
+        setAdmins(refreshed.data as BusinessAdminUser[]);
+        setAdminsError(null);
+      } else {
+        const message = refreshed.error || "No se pudieron cargar los administradores";
+        setAdminsError(message);
+        toast.error(message);
+      }
       await reload();
       router.refresh();
+    });
+  };
+
+  const clearPaymentError = (field: keyof typeof paymentForm) => {
+    setPaymentErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const openPayment = (business: BusinessRecord) => {
+    const currentPlan = plans.find(
+      (plan) => plan.name === business.plan_name && plan.is_active,
+    );
+    const fallbackPlan = plans.find((plan) => plan.is_active && !plan.is_custom);
+    setPaymentBusiness(business);
+    setPaymentForm({
+      amount: "",
+      plan_name: currentPlan?.name ?? fallbackPlan?.name ?? "",
+      end_date: defaultPaymentEndDate(),
+    });
+    setPaymentErrors({});
+  };
+
+  const submitPayment = () => {
+    if (!paymentBusiness) return;
+    const parsed = registerPaymentSchema.safeParse(paymentForm);
+    if (!parsed.success) {
+      const errors: Partial<Record<"amount" | "plan_name" | "end_date", string>> = {};
+      for (const issue of parsed.error.issues) {
+        const field = issue.path[0];
+        if (field === "amount" || field === "plan_name" || field === "end_date") {
+          errors[field] = issue.message;
+        }
+      }
+      setPaymentErrors(errors);
+      toast.error("Revisá los campos marcados");
+      return;
+    }
+
+    const business = paymentBusiness;
+    startTransition(async () => {
+      const result = await registerPaymentAction(business.id, parsed.data);
+      if ("error" in result && result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Pago registrado");
+      setPaymentBusiness(null);
+      setPaymentErrors({});
+      const updatedBusinesses = await reload();
+      const refreshed = updatedBusinesses.find((item) => item.id === business.id);
+      if (refreshed) {
+        setAdminsBusiness((current) =>
+          current && current.id === refreshed.id ? refreshed : current,
+        );
+      }
+      router.refresh();
+    });
+  };
+
+  const performMarkMoroso = (business: BusinessRecord) => {
+    startTransition(async () => {
+      const result = await updateBusinessStatusAction(business.id, "MOROSO");
+      if ("error" in result && result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Negocio marcado como moroso");
+      setConfirmState(null);
+      const updatedBusinesses = await reload();
+      const refreshed = updatedBusinesses.find((item) => item.id === business.id);
+      if (refreshed) {
+        setAdminsBusiness((current) =>
+          current && current.id === refreshed.id ? refreshed : current,
+        );
+      }
+      router.refresh();
+    });
+  };
+
+  const markBusinessMoroso = (business: BusinessRecord) => {
+    setConfirmState({
+      title: "Marcar negocio como moroso",
+      description: `¿Marcar ${business.name} como moroso? El negocio no podrá operar hasta registrar un pago.`,
+      confirmLabel: "Marcar moroso",
+      destructive: true,
+      action: () => performMarkMoroso(business),
     });
   };
 
@@ -512,6 +668,9 @@ export function BusinessManager({
                       <Button variant="ghost" size="icon" className={actionIconButtonClass} title="Asignar plan" aria-label="Asignar plan" onClick={() => openPlan(business)} disabled={isPending}>
                         <Settings2 className={actionIconClass.violet} />
                       </Button>
+                      <Button variant="ghost" size="icon" className={actionIconButtonClass} title="Registrar pago" aria-label="Registrar pago" onClick={() => openPayment(business)} disabled={isPending}>
+                        <CircleDollarSign className={actionIconClass.emerald} />
+                      </Button>
                       <Button asChild variant="ghost" size="icon" className={actionIconButtonClass} title="Configurar ARCA">
                         <Link href={`/superadmin/businesses/${business.id}/arca`} aria-label="Configurar ARCA">
                           <ShieldCheck className={actionIconClass.cyan} />
@@ -544,7 +703,21 @@ export function BusinessManager({
       </Card>
 
       <Dialog open={!!adminsBusiness} onOpenChange={(open) => !open && closeAdmins()}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent
+          className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+          onPointerDownOutside={(event) => {
+            event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            event.preventDefault();
+          }}
+          onFocusOutside={(event) => {
+            event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (confirmState || paymentBusiness) event.preventDefault();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>{adminsBusiness?.name || "Detalle del negocio"}</DialogTitle>
             <DialogDescription>{adminsBusiness?.slug}</DialogDescription>
@@ -578,6 +751,61 @@ export function BusinessManager({
             </div>
           </div>
 
+          <div className="space-y-3 rounded-lg border border-border bg-muted/10 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold">Pagos</h3>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <Badge
+                    variant="outline"
+                    className={
+                      adminsBusiness?.account_status === "ACTIVO"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                        : adminsBusiness?.account_status === "MOROSO"
+                          ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300"
+                          : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"
+                    }
+                  >
+                    {adminsBusiness?.account_status || "—"}
+                  </Badge>
+                  <span>
+                    {adminsBusiness?.payment_ends_at
+                      ? `Vigente hasta ${formatPaymentEndDate(adminsBusiness.payment_ends_at)}`
+                      : "Sin fecha de fin registrada"}
+                  </span>
+                  {adminsBusiness?.last_payment_date ? (
+                    <span>· Último pago {formatPaymentDateTime(adminsBusiness.last_payment_date)}</span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline" size="sm" className="bg-transparent">
+                  <Link href={`/superadmin/businesses/${adminsBusiness?.id}/payments?from=admins`}>
+                    <History className="mr-2 h-4 w-4" /> Ver historial
+                  </Link>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => adminsBusiness && openPayment(adminsBusiness)}
+                  disabled={isPending || !adminsBusiness}
+                  className="cursor-pointer border-emerald-200 bg-emerald-50 text-emerald-700 transition-all duration-150 hover:border-emerald-600 hover:bg-emerald-600 hover:text-white hover:shadow-sm active:scale-[0.98] dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:border-emerald-500 dark:hover:bg-emerald-600 dark:hover:text-white"
+                >
+                  <CircleDollarSign className="mr-2 h-4 w-4" /> Registrar pago
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => adminsBusiness && markBusinessMoroso(adminsBusiness)}
+                  disabled={isPending || !adminsBusiness || adminsBusiness.account_status !== "ACTIVO"}
+                  className="cursor-pointer border-amber-200 bg-amber-50 text-amber-700 transition-all duration-150 hover:border-amber-500 hover:bg-amber-500 hover:text-white hover:shadow-sm active:scale-[0.98] dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300 dark:hover:border-amber-500 dark:hover:bg-amber-600 dark:hover:text-white"
+                >
+                  Marcar moroso
+                </Button>
+              </div>
+            </div>
+          </div>
+
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold">Administradores</h3>
@@ -587,6 +815,10 @@ export function BusinessManager({
             </div>
             {adminsLoading ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Cargando administradores...</p>
+            ) : adminsError ? (
+              <p className="rounded-lg border border-destructive/30 bg-destructive/5 py-4 text-center text-sm text-destructive">
+                {adminsError}
+              </p>
             ) : admins.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">Este negocio no tiene administradores.</p>
             ) : admins.map((admin) => (
@@ -768,7 +1000,15 @@ export function BusinessManager({
                         <span>{feature.label}</span>
                         <Switch
                           checked={Boolean(customFeatures[feature.key])}
-                          onCheckedChange={(value) => setCustomFeatures((current) => ({ ...current, [feature.key]: value }))}
+                          onCheckedChange={(value) => {
+                            setCustomFeatures((current) => ({ ...current, [feature.key]: value }));
+                            if (feature.key === "hasMultiCashbox" && value) {
+                              setCustomLimits((current) => ({
+                                ...current,
+                                maxCashboxes: Math.max(2, Number(current.maxCashboxes ?? 2)),
+                              }));
+                            }
+                          }}
                           disabled={isPending}
                         />
                       </label>
@@ -799,6 +1039,109 @@ export function BusinessManager({
             <Button variant="outline" onClick={() => setPlanBusiness(null)} disabled={isPending}>Cancelar</Button>
             <Button onClick={submitPlan} disabled={isPending || (planMode === "preset" && !selectedPlanId)}>
               Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!paymentBusiness}
+        onOpenChange={(open) => {
+          if (!open && !isPending) {
+            setPaymentBusiness(null);
+            setPaymentErrors({});
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Registrar pago</DialogTitle>
+            <DialogDescription>
+              {paymentBusiness?.name}
+              {paymentBusiness?.slug ? ` · ${paymentBusiness.slug}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="payment-amount">Monto</Label>
+              <Input
+                id="payment-amount"
+                type="number"
+                min="0"
+                step="0.01"
+                value={paymentForm.amount}
+                onChange={(event) => {
+                  setPaymentForm({ ...paymentForm, amount: event.target.value });
+                  clearPaymentError("amount");
+                }}
+                disabled={isPending}
+                aria-invalid={Boolean(paymentErrors.amount)}
+                placeholder="0,00"
+              />
+              {paymentErrors.amount && (
+                <p className="text-xs text-destructive">{paymentErrors.amount}</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label>Plan</Label>
+              <Select
+                value={paymentForm.plan_name || undefined}
+                onValueChange={(value) => {
+                  setPaymentForm({ ...paymentForm, plan_name: value });
+                  clearPaymentError("plan_name");
+                }}
+                disabled={isPending}
+              >
+                <SelectTrigger className="w-full" aria-label="Seleccionar plan del pago">
+                  <SelectValue placeholder="Seleccioná un plan" />
+                </SelectTrigger>
+                <SelectContent>
+                  {paymentPlanOptions.map((plan) => (
+                    <SelectItem key={plan.id} value={plan.name}>
+                      {plan.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {paymentErrors.plan_name && (
+                <p className="text-xs text-destructive">{paymentErrors.plan_name}</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="payment-end-date">Fecha de fin</Label>
+              <Input
+                id="payment-end-date"
+                type="date"
+                value={paymentForm.end_date}
+                onChange={(event) => {
+                  setPaymentForm({ ...paymentForm, end_date: event.target.value });
+                  clearPaymentError("end_date");
+                }}
+                disabled={isPending}
+                aria-invalid={Boolean(paymentErrors.end_date)}
+              />
+              {paymentErrors.end_date && (
+                <p className="text-xs text-destructive">{paymentErrors.end_date}</p>
+              )}
+            </div>
+            <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+              La fecha de pago se registrará automáticamente con la fecha y hora actual.
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPaymentBusiness(null);
+                setPaymentErrors({});
+              }}
+              disabled={isPending}
+            >
+              Cancelar
+            </Button>
+            <Button onClick={submitPayment} disabled={isPending}>
+              {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Registrar pago
             </Button>
           </DialogFooter>
         </DialogContent>

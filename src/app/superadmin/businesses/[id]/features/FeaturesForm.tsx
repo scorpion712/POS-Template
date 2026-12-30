@@ -463,7 +463,14 @@ export function FeaturesForm({ businessId, businessName, planDefinitions, initia
                   </p>
                 </div>
               </div>
-              <Switch checked={hasMultiCashbox} onCheckedChange={setHasMultiCashbox} aria-label="Múltiples Cajas Operativas" />
+              <Switch
+                checked={hasMultiCashbox}
+                onCheckedChange={(value) => {
+                  setHasMultiCashbox(value);
+                  if (value) setMaxCashboxes((current) => Math.max(2, current));
+                }}
+                aria-label="Múltiples Cajas Operativas"
+              />
             </div>
 
             {/* Supplier Filter Toggle */}

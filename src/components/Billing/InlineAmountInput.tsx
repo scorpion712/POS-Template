@@ -29,7 +29,7 @@ const InlineAmountInput = ({
     }
   }, [isEditing]);
 
-  const handleDoubleClick = () => {
+  const startEditing = () => {
     setIsEditing(true);
     setEditValue(String(amount));
     cachedOriginal.current = amount;
@@ -70,7 +70,7 @@ const InlineAmountInput = ({
             <input
               ref={inputRef}
               type="text"
-              inputMode="numeric"
+              inputMode="decimal"
               value={editValue}
               onChange={(e) => setEditValue(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -100,8 +100,17 @@ const InlineAmountInput = ({
       <Tooltip.Root>
         <Tooltip.Trigger asChild>
           <span
-            className="w-12 text-center font-medium tabular-nums cursor-pointer"
-            onDoubleClick={handleDoubleClick}
+            role="button"
+            tabIndex={0}
+            className="w-12 cursor-pointer rounded px-1 text-center font-medium tabular-nums hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-gray-700"
+            onClick={startEditing}
+            onDoubleClick={startEditing}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                startEditing();
+              }
+            }}
           >
             {amount}
           </span>
@@ -112,7 +121,7 @@ const InlineAmountInput = ({
             sideOffset={4}
             className="z-50 rounded-md bg-gray-900 px-2.5 py-1.5 text-xs text-white shadow-sm"
           >
-            Doble click para editar cantidad
+            Clic para editar cantidad
             <Tooltip.Arrow className="fill-gray-900" />
           </Tooltip.Content>
         </Tooltip.Portal>

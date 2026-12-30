@@ -50,7 +50,7 @@ describe("InlineAmountInput Component", () => {
       expect(input.value).toBe("7");
     });
 
-    it("the input has inputMode='numeric'", () => {
+    it("the input has inputMode='decimal'", () => {
       const { container } = render(
         <InlineAmountInput amount={5} productId="prod-1" updateAmount={vi.fn()} />,
       );
@@ -59,7 +59,18 @@ describe("InlineAmountInput Component", () => {
       fireEvent.doubleClick(span);
 
       const input = container.querySelector("input") as HTMLInputElement;
-      expect(input.getAttribute("inputmode")).toBe("numeric");
+      expect(input.getAttribute("inputmode")).toBe("decimal");
+    });
+
+    it("single-clicking the span also switches to the input", () => {
+      const { container } = render(
+        <InlineAmountInput amount={5} productId="prod-1" updateAmount={vi.fn()} />,
+      );
+
+      const span = container.querySelector("span")!;
+      fireEvent.click(span);
+
+      expect(container.querySelector("input")).toBeTruthy();
     });
   });
 

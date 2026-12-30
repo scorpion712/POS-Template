@@ -4,6 +4,8 @@ import { auth } from "../../auth";
 import { revalidateTag } from "next/cache";
 import { CACHE_TAGS } from "@/lib/cache-tags";
 import { apiErrorMessage, apiFetch } from "@/lib/api/client";
+import { registerPaymentSchema, type RegisterPaymentFormInput } from "@/schemas/payments";
+import type { BusinessPaymentRecord } from "@/types/payments";
 
 type ApiBusiness = {
   id: string;
@@ -42,43 +44,32 @@ export const getBusinessStatusAction = async () => {
 
   try {
     const business = await apiFetch<ApiBusiness>("/businesses/me");
-    const now = new Date();
-    const dayOfMonth = now.getDate();
-    const lastPaymentDate = business.last_payment_date
-      ? new Date(business.last_payment_date)
-      : null;
-    const isPaidThisMonth =
-      lastPaymentDate !== null &&
-      lastPaymentDate.getMonth() === now.getMonth() &&
-      lastPaymentDate.getFullYear() === now.getFullYear();
-
-    let message: string | null = null;
-    let shouldBlock = false;
-    let type: "info" | "warning" | "error" = "info";
 
     if (business.account_status === "DESACTIVADO") {
-      message =
-        "Tu cuenta ha sido desactivada por falta de pago. Contacta al soporte.";
-      shouldBlock = true;
-      type = "error";
-    } else if (dayOfMonth > 10 && !isPaidThisMonth) {
-      if (business.account_status === "ACTIVO") {
-        message =
-          "Tu pago está vencido. Regulariza tu situación para evitar la desactivación.";
-        type = "warning";
-      }
-    } else if (dayOfMonth >= 1 && dayOfMonth <= 10 && !isPaidThisMonth) {
-      message = `Recuerda realizar el pago mensual antes del día 10. (Restan ${
-        10 - dayOfMonth
-      } días)`;
-      type = "info";
+      return {
+        status: business.account_status,
+        message:
+          "Tu cuenta ha sido desactivada por falta de pago. Contacta al soporte.",
+        shouldBlock: true,
+        type: "error" as const,
+      };
+    }
+
+    if (business.account_status === "MOROSO") {
+      return {
+        status: business.account_status,
+        message:
+          "Tu cuenta está marcada como morosa. Regularizá el pago para continuar operando.",
+        shouldBlock: false,
+        type: "error" as const,
+      };
     }
 
     return {
       status: business.account_status,
-      message,
-      shouldBlock,
-      type,
+      message: null,
+      shouldBlock: false,
+      type: "info" as const,
     };
   } catch (error) {
     console.error("Error checking business status:", error);
@@ -98,6 +89,7 @@ export const updateBusinessStatusAction = async (
       method: "PATCH",
       json: { status },
     });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
     revalidateTag(CACHE_TAGS.BUSINESS, "max");
     return { success: true };
   } catch (error) {
@@ -108,24 +100,45 @@ export const updateBusinessStatusAction = async (
 
 export const registerPaymentAction = async (
   businessId: string,
-  amount?: number,
+  input: RegisterPaymentFormInput,
 ) => {
   const session = await auth();
   if (session?.user?.role !== "SUPER_ADMIN") return { error: "No autorizado" };
-  if (!amount || amount <= 0) {
-    return { error: "El importe del pago es obligatorio" };
+  const parsed = registerPaymentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Datos inválidos" };
   }
 
   try {
     await apiFetch(`/admin/businesses/${encodeURIComponent(businessId)}/payments`, {
       method: "POST",
-      json: { amount },
+      json: {
+        amount: parsed.data.amount.replace(",", "."),
+        plan_name: parsed.data.plan_name,
+        end_date: parsed.data.end_date,
+      },
     });
+    revalidateTag(CACHE_TAGS.SUPERADMIN, "max");
     revalidateTag(CACHE_TAGS.BUSINESS, "max");
-    return { success: true };
+    return { success: true as const };
   } catch (error) {
     console.error("Error registering payment:", error);
     return { error: apiErrorMessage(error, "Error al registrar pago") };
+  }
+};
+
+export const getBusinessPaymentsAction = async (businessId: string) => {
+  const session = await auth();
+  if (session?.user?.role !== "SUPER_ADMIN") return { error: "No autorizado" };
+
+  try {
+    const payments = await apiFetch<BusinessPaymentRecord[]>(
+      `/admin/businesses/${encodeURIComponent(businessId)}/payments`,
+    );
+    return { success: true as const, data: payments };
+  } catch (error) {
+    console.error("Error fetching business payments:", error);
+    return { error: apiErrorMessage(error, "No se pudieron cargar los pagos") };
   }
 };
 

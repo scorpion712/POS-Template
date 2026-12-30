@@ -10,6 +10,9 @@ type ApiBusiness = {
   timezone: string | null;
   account_status: string;
   plan_name: string | null;
+  last_payment_date?: string | null;
+  trial_ends_at?: string | null;
+  payment_ends_at?: string | null;
   owner_name: string | null;
   owner_email: string | null;
   users_count: number;
